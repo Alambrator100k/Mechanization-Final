@@ -333,6 +333,11 @@ body.only-saved #tf-list .q-card:not(.saved) { display: none; }
 .sr-score b { font-size: 1.2rem; color: var(--primary); }
 .sr-score span { font-size: .8rem; color: var(--muted); }
 .sec-res p { font-size: .84rem; color: var(--muted); margin-top: .15rem; }
+
+/* ---------- solve again ---------- */
+.reset-bottom { display: flex; justify-content: center; margin: .3rem 0 .7rem; }
+.reset-sec { gap: .35rem; }
+.panel-head .reset-sec { margin-inline-start: .4rem; }
 </style>
 </head>
 <body>
@@ -868,6 +873,11 @@ body.only-saved #tf-list .q-card:not(.saved) { display: none; }
 
   function restoreAnchor(a) {
     if (!a) return;
+    if (a.el) {
+      var dy2 = (a.el.getBoundingClientRect().top - topOffset()) - a.delta;
+      if (Math.abs(dy2) > 2) jumpTo(window.pageYOffset + dy2);
+      return;
+    }
     var node = null;
     if (a.n) node = $('#' + a.sec + '-list .q-card[data-n="' + a.n + '"]');
     if (!node && a.id) node = $('#' + a.sec + '-list .prob-card[data-id="' + a.id + '"]');
@@ -894,12 +904,7 @@ body.only-saved #tf-list .q-card:not(.saved) { display: none; }
         else { state.tfDone[q.n] = true; if (node) gradeTfCard(node, q); }
       });
       save();
-      if (anchor && anchor.el) {
-        var dy = (anchor.el.getBoundingClientRect().top - topOffset()) - anchor.delta;
-        if (Math.abs(dy) > 2) jumpTo(window.pageYOffset + dy);
-      } else {
-        restoreAnchor(anchor);
-      }
+      restoreAnchor(anchor);
       updateScore();
       showFinalIfBothDone();
     }
@@ -1236,6 +1241,71 @@ body.only-saved #tf-list .q-card:not(.saved) { display: none; }
     });
   }
 
+  /* ================= solve again ================= */
+  var RESET_SECTIONS = ['mcq', 'tf', 'essay', 'prob'];
+
+  function resetLabel() { return t('إعادة حل', 'Solve again'); }
+
+  function secHasAnswers(kind) {
+    if (kind === 'mcq') return Object.keys(state.mcq).length > 0;
+    if (kind === 'tf') return Object.keys(state.tf).length > 0;
+    if (kind === 'essay') return Object.keys(state.essays).length > 0;
+    if (kind === 'prob') return Object.keys(state.tables).length > 0;
+    return false;
+  }
+
+  function resetSection(kind, btn) {
+    if (secHasAnswers(kind) && !confirm(t('هتمسح إجابات القسم ده وترجع تحله من الأول. تمام؟',
+      'This clears this section so you can solve it again. Continue?'))) return;
+    var off = topOffset();
+    var anchor = (btn && btn.isConnected)
+      ? { el: btn, delta: btn.getBoundingClientRect().top - off }
+      : captureAnchor();
+    if (kind === 'mcq') { state.mcq = {}; state.mcqDone = {}; renderMcq(); updateMcqBar(); }
+    if (kind === 'tf') { state.tf = {}; state.tfDone = {}; renderTf(); updateTfBar(); }
+    if (kind === 'essay') { state.essays = {}; renderEssays(); updateEssayBar(); }
+    if (kind === 'prob') { state.tables = {}; state.tablesDone = {}; renderProblems(); }
+    save();
+    renderSecResult(kind);
+    var fr = $('#final-result');
+    if (fr) { fr.hidden = true; fr.innerHTML = ''; }
+    updateScore();
+    restoreAnchor(anchor);
+  }
+
+  function makeResetBtn(kind) {
+    var b = el('button', 'btn ghost sm reset-sec', ICON.reset + '<span>' + resetLabel() + '</span>');
+    b.title = resetLabel();
+    b.addEventListener('click', function () { resetSection(kind, b); });
+    return b;
+  }
+
+  function addResetButtons() {
+    RESET_SECTIONS.forEach(function (kind) {
+      var sec = document.getElementById(kind);
+      if (!sec) return;
+      var head = $('.panel-head', sec);
+      if (head) {
+        var hb = head.querySelector('.reset-sec');
+        if (!hb) head.appendChild(makeResetBtn(kind));
+        else { var sp = hb.querySelector('span'); if (sp) sp.textContent = resetLabel(); }
+      }
+      var anchor = (kind === 'mcq' || kind === 'tf')
+        ? document.getElementById(kind + '-res')
+        : document.getElementById(kind + '-list');
+      if (!anchor || !anchor.parentNode) return;
+      var box = sec.querySelector('.reset-bottom');
+      if (!box) {
+        box = el('div', 'reset-bottom');
+        box.appendChild(makeResetBtn(kind));
+        anchor.parentNode.insertBefore(box, anchor.nextSibling);
+      } else {
+        var sp2 = box.querySelector('span');
+        if (sp2) sp2.textContent = resetLabel();
+      }
+    });
+  }
+
   /* ================= scoring / mode ================= */
   function mcqScore() {
     var ok = 0;
@@ -1404,6 +1474,7 @@ body.only-saved #tf-list .q-card:not(.saved) { display: none; }
     updateScore();
     renderSecResult('mcq');
     renderSecResult('tf');
+    addResetButtons();
   }
 
   /* ================= offline after the first open ================= */
