@@ -316,6 +316,23 @@ body.only-saved #tf-list .q-card:not(.saved) { display: none; }
 .next-sec b { color: var(--primary); font-weight: 700; }
 .next-sec:hover { border-color: var(--primary); background: var(--primary-soft); }
 .next-sec svg { width: 16px; height: 16px; color: var(--primary); }
+
+/* ---------- section result (graded by itself) ---------- */
+.sec-res {
+  background: var(--card); border: 1px solid var(--border); border-inline-start: 4px solid var(--accent);
+  border-radius: var(--radius); box-shadow: var(--shadow); padding: .8rem 1rem; margin: .2rem 0 1rem;
+}
+.sr-head { display: flex; align-items: center; gap: .45rem; color: var(--accent); flex-wrap: wrap; margin-bottom: .3rem; }
+.sr-head svg { width: 17px; height: 17px; }
+.sr-head b { font-size: .92rem; }
+.sr-tag {
+  font-size: .7rem; font-weight: 700; color: var(--primary); background: var(--primary-soft);
+  border-radius: 999px; padding: .1rem .55rem;
+}
+.sr-score { display: flex; align-items: baseline; gap: .5rem; }
+.sr-score b { font-size: 1.2rem; color: var(--primary); }
+.sr-score span { font-size: .8rem; color: var(--muted); }
+.sec-res p { font-size: .84rem; color: var(--muted); margin-top: .15rem; }
 </style>
 </head>
 <body>
@@ -398,6 +415,7 @@ body.only-saved #tf-list .q-card:not(.saved) { display: none; }
     <div class="progress"><i id="mcq-progress"></i></div>
     <div class="tips" id="tips"></div>
     <div id="mcq-list"></div>
+    <div class="sec-res" id="mcq-res" hidden></div>
   </section>
 
   <section class="panel" id="tf">
@@ -409,6 +427,7 @@ body.only-saved #tf-list .q-card:not(.saved) { display: none; }
     <div class="progress"><i id="tf-progress"></i></div>
     <div class="tips" id="tips2"></div>
     <div id="tf-list"></div>
+    <div class="sec-res" id="tf-res" hidden></div>
   </section>
 
   <section class="panel" id="essay">
@@ -640,6 +659,7 @@ body.only-saved #tf-list .q-card:not(.saved) { display: none; }
       updateMcqBar();
       updateScore();
     }
+    finishSection('mcq', card);
   }
 
   function gradeMcqCard(card, q) {
@@ -746,6 +766,7 @@ body.only-saved #tf-list .q-card:not(.saved) { display: none; }
       gradeTfCard(card, q);
       updateTfBar(); updateScore();
     }
+    finishSection('tf', card);
   }
 
   function gradeTfCard(card, q) {
@@ -775,6 +796,119 @@ body.only-saved #tf-list .q-card:not(.saved) { display: none; }
     var n = Object.keys(state.tf).length;
     $('#tf-count').textContent = t(n + ' من ' + D.tf.length, n + ' / ' + D.tf.length);
     $('#tf-progress').style.width = Math.round((n / D.tf.length) * 100) + '%';
+  }
+
+  /* ================= whole section grades itself ================= */
+  function secItems(kind) { return kind === 'mcq' ? D.mcq : D.tf; }
+  function secHas(kind, q) { return kind === 'mcq' ? state.mcq[q.n] !== undefined : state.tf[q.n] !== undefined; }
+  function secRight(kind, q) { return kind === 'mcq' ? state.mcq[q.n] === q.a : state.tf[q.n] === q.a; }
+  function secGraded(kind, q) { return kind === 'mcq' ? !!state.mcqDone[q.n] : !!state.tfDone[q.n]; }
+
+  function secState(kind) {
+    var answered = 0, right = 0, graded = 0;
+    secItems(kind).forEach(function (q) {
+      if (secHas(kind, q)) { answered++; if (secRight(kind, q)) right++; }
+      if (secGraded(kind, q)) graded++;
+    });
+    return { total: secItems(kind).length, answered: answered, right: right, graded: graded };
+  }
+
+  function renderSecResult(kind) {
+    var box = document.getElementById(kind + '-res');
+    if (!box) return;
+    var s = secState(kind);
+    if (!s.answered) { box.hidden = true; box.innerHTML = ''; return; }
+    var complete = s.answered === s.total;
+    var pct = Math.round((s.right / s.total) * 100);
+    var title = kind === 'mcq' ? t('نتيجة الاختيار من متعدد', 'Multiple-choice result')
+                               : t('نتيجة الصح / غلط', 'True / False result');
+    var html = '<div class="sr-head">' + ICON.target + '<b>' + title + '</b>' +
+      (complete ? '<span class="sr-tag">' + t('اتصحح تلقائي', 'graded by itself') + '</span>' : '') + '</div>';
+    if (complete) {
+      html += '<div class="sr-score"><b>' + s.right + ' / ' + s.total + '</b><span>' + pct + '%</span></div>';
+      html += '<p>' + (pct >= 85 ? t('تمام — النوع ده جاهز للفاينل.', 'Solid — this section is final-ready.')
+        : pct >= 70 ? t('كويس، راجع الغلط اللي فوق.', 'Good — review the misses above.')
+        : t('محتاج مراجعة: افتح شرح كل سؤال غلط فوق.', 'Needs a pass: open the explanation on each miss above.')) + '</p>';
+    } else {
+      html += '<div class="sr-score"><b>' + s.answered + ' / ' + s.total + '</b><span>' +
+        t('اتجاوب لحد دلوقتي', 'answered so far') + '</span></div>';
+      html += '<p>' + t('فاضل ' + (s.total - s.answered) + ' سؤال، وأول ما تخلص النوع ده بيتصحح هنا لوحده.',
+        (s.total - s.answered) + ' left — the moment you finish this section it grades itself here.') + '</p>';
+    }
+    box.innerHTML = html;
+    box.hidden = false;
+  }
+
+  /* the page must not slide: keep the card being solved where it is on screen */
+  function jumpTo(y) {
+    var de = document.documentElement;
+    var prev = de.style.scrollBehavior;
+    de.style.scrollBehavior = 'auto';
+    window.scrollTo(0, Math.max(0, y));
+    de.style.scrollBehavior = prev;
+  }
+
+  function captureAnchor() {
+    var off = topOffset();
+    var nodes = $$('#mcq-list .q-card, #tf-list .q-card, #essay-list .q-card, #prob-list .prob-card');
+    for (var i = 0; i < nodes.length; i++) {
+      var r = nodes[i].getBoundingClientRect();
+      if (r.bottom > off + 4) {
+        var panel = nodes[i].closest('.panel');
+        return {
+          sec: panel ? panel.id : '',
+          n: nodes[i].dataset.n || '',
+          id: nodes[i].dataset.id || '',
+          delta: r.top - off
+        };
+      }
+    }
+    return null;
+  }
+
+  function restoreAnchor(a) {
+    if (!a) return;
+    var node = null;
+    if (a.n) node = $('#' + a.sec + '-list .q-card[data-n="' + a.n + '"]');
+    if (!node && a.id) node = $('#' + a.sec + '-list .prob-card[data-id="' + a.id + '"]');
+    if (!node) return;
+    var dy = (node.getBoundingClientRect().top - topOffset()) - a.delta;
+    if (Math.abs(dy) > 2) jumpTo(window.pageYOffset + dy);
+  }
+
+  function finishSection(kind, card) {
+    var s = secState(kind);
+    if (s.answered < s.total) { renderSecResult(kind); return; }
+    if (s.graded < s.total) {
+      var off = topOffset();
+      var anchor = null;
+      if (card) {
+        var r = card.getBoundingClientRect();
+        if (r.top >= off - 4 && r.top < window.innerHeight - 40) anchor = { el: card, delta: r.top - off };
+      }
+      if (!anchor) anchor = captureAnchor();
+      secItems(kind).forEach(function (q) {
+        if (secGraded(kind, q)) return;
+        var node = $('#' + kind + '-list .q-card[data-n="' + q.n + '"]');
+        if (kind === 'mcq') { state.mcqDone[q.n] = true; if (node) gradeMcqCard(node, q); }
+        else { state.tfDone[q.n] = true; if (node) gradeTfCard(node, q); }
+      });
+      save();
+      if (anchor && anchor.el) {
+        var dy = (anchor.el.getBoundingClientRect().top - topOffset()) - anchor.delta;
+        if (Math.abs(dy) > 2) jumpTo(window.pageYOffset + dy);
+      } else {
+        restoreAnchor(anchor);
+      }
+      updateScore();
+      showFinalIfBothDone();
+    }
+    renderSecResult(kind);
+  }
+
+  function showFinalIfBothDone() {
+    var m = secState('mcq'), f = secState('tf');
+    if (m.answered === m.total && f.answered === f.total) showResult();
   }
 
   /* ================= essays ================= */
@@ -1127,17 +1261,34 @@ body.only-saved #tf-list .q-card:not(.saved) { display: none; }
     }
   }
 
-  function setMode(mode) {
+  /* switching the solving system wipes whatever was solved before */
+  function clearSolution() {
+    state.mcq = {}; state.tf = {}; state.mcqDone = {}; state.tfDone = {};
+    state.essays = {}; state.tables = {}; state.tablesDone = {};
+    save();
+    var fr = $('#final-result');
+    if (fr) { fr.hidden = true; fr.innerHTML = ''; }
+    ['mcq', 'tf'].forEach(function (k) {
+      var b = document.getElementById(k + '-res');
+      if (b) { b.hidden = true; b.innerHTML = ''; }
+    });
+  }
+
+  function setMode(mode, isBoot) {
+    var changed = state.mode !== mode;
     state.mode = mode; save();
-    if (mode === 'exam') { state.mcqDone = {}; state.tfDone = {}; save(); }
+    if (changed && !isBoot) clearSolution();
     $$('.seg-btn').forEach(function (b) { b.classList.toggle('active', b.dataset.mode === mode); });
     var examBar = $('#exam-bar');
     examBar.hidden = mode !== 'exam';
     document.body.classList.toggle('exam-mode', mode === 'exam');
+    var anchor = (changed && !isBoot) ? captureAnchor() : null;
     renderAll();
+    restoreAnchor(anchor);
   }
 
   function gradeAll() {
+    var anchor = captureAnchor();
     D.mcq.forEach(function (q) {
       if (state.mcq[q.n]) {
         state.mcqDone[q.n] = true;
@@ -1154,6 +1305,8 @@ body.only-saved #tf-list .q-card:not(.saved) { display: none; }
     });
     save();
     updateMcqBar(); updateTfBar(); updateScore(); showResult();
+    renderSecResult('mcq'); renderSecResult('tf');
+    restoreAnchor(anchor);
   }
 
   function showResult() {
@@ -1170,7 +1323,6 @@ body.only-saved #tf-list .q-card:not(.saved) { display: none; }
       '<div class="res-txt"><h3>' + t('نتيجتك', 'Your score') + '</h3>' +
       '<p><b>' + right + '</b> / ' + total + ' — ' + t('اختيار', 'MCQ') + ': ' + m + '/' + D.mcq.length +
       ' · ' + t('صح/غلط', 'True/False') + ': ' + tf + '/' + D.tf.length + '</p><p>' + msg + '</p></div>';
-    box.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 
   /* ================= tabs ================= */
@@ -1210,13 +1362,15 @@ body.only-saved #tf-list .q-card:not(.saved) { display: none; }
     SECTIONS.forEach(function (id, i) {
       var sec = document.getElementById(id);
       if (!sec || i === SECTIONS.length - 1) return;
-      if (sec.querySelector('.next-sec')) return;
       var next = SECTIONS[i + 1];
-      var b = el('button', 'next-sec');
+      var existing = sec.querySelector('.next-sec');
+      var b = existing || el('button', 'next-sec');
       b.innerHTML = '<span>' + t('القسم اللي بعده', 'Next section') + '</span><b>' +
         t(NEXT_LABEL_AR[next], NEXT_LABEL_EN[next]) + '</b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M6 13l6 6 6-6"/></svg>';
-      b.addEventListener('click', function () { setTab(next, true); });
-      sec.appendChild(b);
+      if (!existing) {
+        b.addEventListener('click', function () { setTab(next, true); });
+        sec.appendChild(b);
+      }
     });
   }
 
@@ -1248,6 +1402,17 @@ body.only-saved #tf-list .q-card:not(.saved) { display: none; }
     renderProblems();
     addNextLinks();
     updateScore();
+    renderSecResult('mcq');
+    renderSecResult('tf');
+  }
+
+  /* ================= offline after the first open ================= */
+  function keepOffline() {
+    if (!('serviceWorker' in navigator)) return;
+    if (location.protocol !== 'https:' && location.protocol !== 'http:') return;
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('sw.js').catch(function () {});
+    });
   }
 
   /* ================= boot ================= */
@@ -1300,9 +1465,10 @@ body.only-saved #tf-list .q-card:not(.saved) { display: none; }
       requestAnimationFrame(function () { spyTick = false; spy(); });
     }, { passive: true });
 
-    setMode(state.mode || 'instant');
+    setMode(state.mode || 'instant', true);
     setTab('mcq');
     spy();
+    keepOffline();
   }
 
   document.addEventListener('DOMContentLoaded', boot);
